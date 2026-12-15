@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { Sparkles } from '@react-three/drei'
+import { useZellige } from './useZellige'
 
 const TREES = [
   [-8, -7],
@@ -208,8 +209,8 @@ function makeLeaves() {
 // ---------- scene parts ----------
 function Ground() {
   const grass = useMemo(() => makeTexture(drawGrass, 32, 3.75, 3.75), [])
-  const pathZ = useMemo(() => makeTexture(drawZellige, 256, 2, 20, false), [])
-  const pathX = useMemo(() => makeTexture(drawZellige, 256, 20, 2, false), [])
+  const pathZ = useZellige(1, 6.67)
+  const pathX = useZellige(10, 0.667, 0.167)
   return (
     <>
       <mesh rotation-x={-Math.PI / 2} receiveShadow>
@@ -218,15 +219,34 @@ function Ground() {
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} receiveShadow>
         <planeGeometry args={[3, 30]} />
-        <meshStandardMaterial map={pathZ} roughness={0.6} />
+        <meshStandardMaterial map={pathZ} roughness={0.35} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.03, 0]} receiveShadow>
         <planeGeometry args={[30, 3]} />
-        <meshStandardMaterial map={pathX} roughness={0.6} />
+        <meshStandardMaterial map={pathX} roughness={0.35} />
       </mesh>
     </>
   )
 }
+
+
+// شريط زليج أسفل الأسوار (dado)
+function Dado() {
+  const zl = useZellige(24.5, 0.78)
+  const items = [
+    { pos: [0, 0.7, -14.66], size: [29.4, 1.4, 0.08] },
+    { pos: [0, 0.7, 14.66], size: [29.4, 1.4, 0.08] },
+    { pos: [-14.66, 0.7, 0], size: [0.08, 1.4, 29.4] },
+    { pos: [14.66, 0.7, 0], size: [0.08, 1.4, 29.4] },
+  ]
+  return items.map((w, i) => (
+    <mesh key={i} position={w.pos} receiveShadow>
+      <boxGeometry args={w.size} />
+      <meshStandardMaterial map={zl} roughness={0.35} />
+    </mesh>
+  ))
+}
+
 
 function Walls() {
   const brick = useMemo(() => makeTexture(drawBricks, 128, 15, 2.5), [])
@@ -282,15 +302,19 @@ function Lantern({ position, dir }) {
 
 function Fountain() {
   const stone = '#efe2c4'
+  const zl = useZellige(14, 0.4)
   return (
     <group>
       <mesh position={[0, 0.1, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[2.9, 2.9, 0.2, 8]} />
         <meshStandardMaterial color="#0f766e" />
       </mesh>
+      {/* الحوض بالزليج */}
       <mesh position={[0, 0.5, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[2.5, 2.7, 0.6, 8]} />
-        <meshStandardMaterial color={stone} />
+        <meshStandardMaterial attach="material-0" map={zl} roughness={0.35} />
+        <meshStandardMaterial attach="material-1" color={stone} />
+        <meshStandardMaterial attach="material-2" color={stone} />
       </mesh>
       <mesh position={[0, 0.78, 0]}>
         <cylinderGeometry args={[2.15, 2.15, 0.1, 8]} />
@@ -321,6 +345,7 @@ export default function Riad() {
   return (
     <>
       <Ground />
+      <Dado />
       <Walls />
       <Voxels items={merlons} size={0.8} />
       <Voxels items={ivy} size={0.35} />
