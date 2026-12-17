@@ -3,19 +3,6 @@ import * as THREE from 'three'
 import { Sparkles } from '@react-three/drei'
 import { useZellige } from './useZellige'
 
-const TREES = [
-  [-8, -7],
-  [8, -7],
-  [-8, 8],
-  [8, 8],
-]
-
-// الحواجز اللي الشخصية ما تدوزش منها (النافورة + جدوع الأشجار)
-export const OBSTACLES = [
-  { x: 0, z: 0, r: 3.2 },
-  ...TREES.map(([x, z]) => ({ x, z, r: 0.9 })),
-]
-
 // ---------- helpers ----------
 function rng(seed) {
   let a = seed
@@ -29,215 +16,237 @@ function rng(seed) {
 }
 const pick = (r, arr) => arr[Math.floor(r() * arr.length)]
 
-function makeTexture(draw, size, rx, ry, nearest = true) {
+function canvasTexture(size, draw, rx = 1, ry = 1) {
   const c = document.createElement('canvas')
   c.width = c.height = size
   draw(c.getContext('2d'), size)
   const t = new THREE.CanvasTexture(c)
   t.wrapS = t.wrapT = THREE.RepeatWrapping
   t.repeat.set(rx, ry)
-  if (nearest) t.magFilter = THREE.NearestFilter
   t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 8
   return t
 }
 
-function drawGrass(ctx, size) {
-  const r = rng(1)
-  const greens = ['#5a9a2f', '#63a537', '#4f8c2a', '#6bb03c', '#589a30']
-  for (let y = 0; y < size; y++)
-    for (let x = 0; x < size; x++) {
-      ctx.fillStyle = pick(r, greens)
-      ctx.fillRect(x, y, 1, 1)
+// ---------- textures مرسومة بالكود ----------
+const drawTile = (ctx, s) => {
+  ctx.fillStyle = '#efe6d3'
+  ctx.fillRect(0, 0, s, s)
+  ctx.strokeStyle = '#cdbf9f'
+  ctx.lineWidth = 3
+  ctx.strokeRect(0, 0, s, s)
+  const diamond = (r, col) => {
+    ctx.fillStyle = col
+    ctx.beginPath()
+    ctx.moveTo(s / 2, s / 2 - r)
+    ctx.lineTo(s / 2 + r, s / 2)
+    ctx.lineTo(s / 2, s / 2 + r)
+    ctx.lineTo(s / 2 - r, s / 2)
+    ctx.closePath()
+    ctx.fill()
+  }
+  diamond(50, '#2f7d68')
+  diamond(34, '#efe6d3')
+  diamond(18, '#b4532f')
+}
+
+const drawPlaster = (ctx, s) => {
+  const r = rng(4)
+  ctx.fillStyle = '#f1e9d6'
+  ctx.fillRect(0, 0, s, s)
+  for (let i = 0; i < 1400; i++) {
+    const a = 0.03 + r() * 0.05
+    ctx.fillStyle = r() < 0.5 ? `rgba(150,125,90,${a})` : `rgba(255,255,255,${a * 1.5})`
+    ctx.fillRect(r() * s, r() * s, 2 + r() * 8, 2 + r() * 8)
+  }
+}
+
+// جبس منحوت (شبكة معينات)
+const drawGebs = (ctx, s) => {
+  ctx.fillStyle = '#eee2c8'
+  ctx.fillRect(0, 0, s, s)
+  ctx.strokeStyle = '#b79f74'
+  ctx.lineWidth = 3
+  for (let i = -s; i <= s * 2; i += s / 2) {
+    ctx.beginPath()
+    ctx.moveTo(i, 0)
+    ctx.lineTo(i + s, s)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(i, s)
+    ctx.lineTo(i + s, 0)
+    ctx.stroke()
+  }
+  ctx.fillStyle = 'rgba(110,85,50,0.45)'
+  for (let a = -s; a <= 2 * s; a += s / 2)
+    for (let b = -s; b <= 2 * s; b += s / 2) {
+      const x = (a + b + s) / 2
+      const y = (b + s - a) / 2
+      if (x >= 0 && x <= s && y >= 0 && y <= s) {
+        ctx.beginPath()
+        ctx.arc(x, y, 6, 0, Math.PI * 2)
+        ctx.fill()
+      }
     }
 }
 
-function drawBricks(ctx, size) {
-  const r = rng(3)
-  const cols = ['#d9c19a', '#cdb48a', '#e2cca6', '#c9ae84']
-  ctx.fillStyle = '#a8957a'
-  ctx.fillRect(0, 0, size, size)
-  for (let row = 0; row < 4; row++) {
-    const off = row % 2 ? 32 : 0
-    for (let x = -64 + off; x < size; x += 64) {
+// قرميد أخضر
+const drawRoof = (ctx, s) => {
+  const r = rng(8)
+  const cols = ['#2d7a63', '#34896f', '#27705b', '#3b9479']
+  for (let row = 0; row < 8; row++) {
+    const off = row % 2 ? 8 : 0
+    for (let x = -16 + off; x < s; x += 16) {
       ctx.fillStyle = pick(r, cols)
-      ctx.fillRect(x + 2, row * 32 + 2, 60, 28)
+      ctx.fillRect(x + 1, row * 8 + 1, 14, 6)
+      ctx.fillStyle = '#1d5444'
+      ctx.fillRect(x + 1, row * 8 + 7, 14, 1)
     }
   }
 }
 
-function drawZellige(ctx, size) {
-  ctx.fillStyle = '#0f766e'
-  ctx.fillRect(0, 0, size, size)
-  ctx.fillStyle = '#f59e0b'
-  ctx.beginPath()
-  ctx.moveTo(128, 16)
-  ctx.lineTo(240, 128)
-  ctx.lineTo(128, 240)
-  ctx.lineTo(16, 128)
-  ctx.closePath()
-  ctx.fill()
-  ctx.fillStyle = '#b91c1c'
-  ctx.beginPath()
-  ctx.arc(128, 128, 44, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.strokeStyle = '#fde68a'
-  ctx.lineWidth = 6
-  ctx.strokeRect(0, 0, size, size)
+// زربية
+const drawKilim = (ctx, s) => {
+  ctx.fillStyle = '#9a2a1f'
+  ctx.fillRect(0, 0, s, s)
+  ctx.fillStyle = '#f3e2c0'
+  ctx.fillRect(0, 0, s, 14)
+  ctx.fillRect(0, s - 14, s, 14)
+  ctx.fillRect(0, 0, 14, s)
+  ctx.fillRect(s - 14, 0, 14, s)
+  ctx.fillStyle = '#1f3a5f'
+  ctx.fillRect(22, 22, s - 44, s - 44)
+  const d = (r, col) => {
+    ctx.fillStyle = col
+    ctx.beginPath()
+    ctx.moveTo(s / 2, s / 2 - r)
+    ctx.lineTo(s / 2 + r, s / 2)
+    ctx.lineTo(s / 2, s / 2 + r)
+    ctx.lineTo(s / 2 - r, s / 2)
+    ctx.closePath()
+    ctx.fill()
+  }
+  d(90, '#d9822b')
+  d(62, '#9a2a1f')
+  d(30, '#f3e2c0')
 }
 
-// مكعبات كثيرة فـ draw call وحدة (instancing)
-function Voxels({ items, size = 0.5, castShadow = true }) {
-  const ref = useRef()
-  useLayoutEffect(() => {
-    if (!items.length) return
-    const m = new THREE.Matrix4()
-    const c = new THREE.Color()
-    items.forEach((it, i) => {
-      m.setPosition(it.p[0], it.p[1], it.p[2])
-      ref.current.setMatrixAt(i, m)
-      ref.current.setColorAt(i, c.set(it.c))
-    })
-    ref.current.instanceMatrix.needsUpdate = true
-    ref.current.instanceColor.needsUpdate = true
-  }, [items])
+// ---------- أصص النباتات ----------
+const GREENS = ['#2f6b2a', '#3d7f33', '#4f9a3c', '#27591f']
+const PINKS = ['#d6336c', '#e64980', '#f06595']
+const PIER = [-7.2, -2.4, 2.4, 7.2]
+// [x, z, نوع]: 0 = سرخس، 1 = بوغنفيليا
+const POTS = [
+  ...PIER.flatMap((z, i) => [
+    [-11, z, i % 2],
+    [11, z, (i + 1) % 2],
+  ]),
+  ...PIER.map((x, i) => [x, 11, i % 2]),
+]
+
+// الحواجز: النافورة + الأصص
+export const OBSTACLES = [
+  { x: 0, z: 0, r: 4.2 },
+  ...POTS.map(([x, z]) => ({ x, z, r: 0.85 })),
+]
+
+function Plant({ position, kind, seed }) {
+  const blobs = useMemo(() => {
+    const r = rng(seed * 13)
+    return Array.from({ length: 7 }, (_, i) => ({
+      p: [(r() - 0.5) * 0.7, 0.95 + r() * 0.6, (r() - 0.5) * 0.7],
+      s: 0.36 + r() * 0.22,
+      c: i < 3 || !kind ? pick(r, GREENS) : pick(r, PINKS),
+    }))
+  }, [seed, kind])
 
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, items.length]} castShadow={castShadow}>
-      <boxGeometry args={[size, size, size]} />
-      <meshStandardMaterial roughness={0.9} />
-    </instancedMesh>
+    <group position={position}>
+      <mesh position={[0, 0.4, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.5, 0.34, 0.8, 16]} />
+        <meshStandardMaterial color="#b4643c" roughness={0.9} />
+      </mesh>
+      <mesh position={[0, 0.8, 0]}>
+        <cylinderGeometry args={[0.46, 0.46, 0.04, 16]} />
+        <meshStandardMaterial color="#3b2a1d" roughness={1} />
+      </mesh>
+      {blobs.map((b, i) => (
+        <mesh key={i} position={b.p} castShadow>
+          <icosahedronGeometry args={[b.s, 2]} />
+          <meshStandardMaterial color={b.c} roughness={1} />
+        </mesh>
+      ))}
+    </group>
   )
 }
 
-// ---------- generators ----------
-function makeMerlons() {
-  const out = []
-  const c = '#e2cca6'
-  for (let t = -14.4; t <= 14.5; t += 1.6) {
-    out.push({ p: [t, 5.4, -15], c }, { p: [t, 5.4, 15], c })
-    out.push({ p: [-15, 5.4, t], c }, { p: [15, 5.4, t], c })
-  }
-  return out
-}
-
-function makeIvy() {
-  const r = rng(7)
-  const out = []
-  const greens = ['#3f7d20', '#4c9a25', '#5fb030', '#2f6a1a']
-  const pinks = ['#f472b6', '#ec4899', '#f9a8d4']
-  const walls = [
-    { axis: 'x', fixed: -14.55 }, // سور شمالي (z ثابت)
-    { axis: 'x', fixed: 14.55, south: true },
-    { axis: 'z', fixed: -14.55 },
-    { axis: 'z', fixed: 14.55 },
-  ]
-  walls.forEach((w, wi) => {
-    for (let v = 0; v < 40; v++) {
-      const along = (r() * 2 - 1) * 14
-      const len = 1.5 + r() * 3.5
-      for (let y = 4.85; y > 4.85 - len; y -= 0.35) {
-        const a = along + (r() - 0.5) * 0.5
-        const d = r() * 0.1
-        const flower = r() < 0.14
-        const color = flower ? pick(r, pinks) : pick(r, greens)
-        const out2 = flower ? 0.08 : 0
-        const inward = wi % 2 === 0 ? 1 : -1 // الشمال/الغرب كيدخلو لداخل بـ +
-        if (w.axis === 'x') {
-          const z = w.fixed + (wi === 0 ? d + out2 : -(d + out2))
-          out.push({ p: [a, y, z], c: color })
-        } else {
-          const x = w.fixed + (wi === 2 ? d + out2 : -(d + out2))
-          out.push({ p: [x, y, a], c: color })
-        }
-        void inward
-      }
-    }
-  })
-  return out
-}
-
-function makeFlowers() {
-  const r = rng(11)
-  const out = []
-  const pinks = ['#f9a8d4', '#f472b6', '#fbcfe8', '#ffffff']
-  while (out.length < 320) {
-    const x = (r() * 2 - 1) * 14
-    const z = (r() * 2 - 1) * 14
-    if (Math.abs(x) < 2.1 || Math.abs(z) < 2.1) continue // ممرات zellige
-    if (Math.hypot(x, z) < 4) continue
-    out.push({ p: [x, 0.1, z], c: '#3f7d20' })
-    out.push({ p: [x, 0.3, z], c: pick(r, pinks) })
-  }
-  return out
-}
-
-function makeLeaves() {
-  const r = rng(21)
-  const leaves = []
-  const fruits = []
-  const greens = ['#3f7d20', '#4c9a25', '#5fb030', '#2f6a1a', '#6ec23a']
-  const step = 0.7
-  const R = 2.1
-  const cy = 4.4
-  TREES.forEach(([tx, tz]) => {
-    for (let i = -3; i <= 3; i++)
-      for (let j = -3; j <= 3; j++)
-        for (let k = -3; k <= 3; k++) {
-          const x = i * step
-          const y = j * step
-          const z = k * step
-          if (Math.hypot(x, y * 1.2, z) > R || r() < 0.25) continue
-          leaves.push({ p: [tx + x, cy + y, tz + z], c: pick(r, greens) })
-        }
-    for (let f = 0; f < 10; f++) {
-      const th = r() * Math.PI * 2
-      const ph = Math.acos(2 * r() - 1)
-      fruits.push({
-        p: [
-          tx + R * 0.95 * Math.sin(ph) * Math.cos(th),
-          cy + R * 0.85 * Math.cos(ph),
-          tz + R * 0.95 * Math.sin(ph) * Math.sin(th),
-        ],
-        c: '#f97316',
-      })
-    }
-  })
-  return { leaves, fruits }
-}
-
-// ---------- scene parts ----------
-function Ground() {
-  const grass = useMemo(() => makeTexture(drawGrass, 32, 3.75, 3.75), [])
-  const pathZ = useZellige(1, 6.67)
-  const pathX = useZellige(10, 0.667, 0.167)
+// ---------- الأرضية ----------
+function Floor() {
+  const tile = useMemo(() => canvasTexture(128, drawTile, 20, 20), [])
+  const hz = useZellige(8, 0.36)
+  const vz = useZellige(0.53, 5.3)
+  const ring = useZellige(3, 3)
   return (
     <>
       <mesh rotation-x={-Math.PI / 2} receiveShadow>
-        <planeGeometry args={[30, 30]} />
-        <meshStandardMaterial map={grass} roughness={1} />
+        <planeGeometry args={[30.6, 30.6]} />
+        <meshStandardMaterial map={tile} roughness={0.4} />
       </mesh>
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} receiveShadow>
-        <planeGeometry args={[3, 30]} />
-        <meshStandardMaterial map={pathZ} roughness={0.35} />
+
+      {/* إطار زليج حوالين الصحن */}
+      <mesh rotation-x={-Math.PI / 2} position={[0, 0.02, -11.2]} receiveShadow>
+        <planeGeometry args={[23.2, 1.6]} />
+        <meshStandardMaterial map={hz} roughness={0.35} />
       </mesh>
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0.03, 0]} receiveShadow>
-        <planeGeometry args={[30, 3]} />
-        <meshStandardMaterial map={pathX} roughness={0.35} />
+      <mesh rotation-x={-Math.PI / 2} position={[0, 0.02, 11.2]} receiveShadow>
+        <planeGeometry args={[23.2, 1.6]} />
+        <meshStandardMaterial map={hz} roughness={0.35} />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position={[-11.2, 0.02, 0]} receiveShadow>
+        <planeGeometry args={[1.6, 23.2]} />
+        <meshStandardMaterial map={vz} roughness={0.35} />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position={[11.2, 0.02, 0]} receiveShadow>
+        <planeGeometry args={[1.6, 23.2]} />
+        <meshStandardMaterial map={vz} roughness={0.35} />
+      </mesh>
+
+      {/* حلقة زليج مثمنة حوالين النافورة */}
+      <mesh position={[0, 0.03, 0]} rotation-y={Math.PI / 8} receiveShadow>
+        <cylinderGeometry args={[5.2, 5.2, 0.04, 8]} />
+        <meshStandardMaterial attach="material-0" color="#efe6d3" />
+        <meshStandardMaterial attach="material-1" map={ring} roughness={0.35} />
+        <meshStandardMaterial attach="material-2" color="#efe6d3" />
       </mesh>
     </>
   )
 }
 
+// ---------- الأسوار الخارجية ----------
+function Walls() {
+  const plaster = useMemo(() => canvasTexture(128, drawPlaster, 8, 3), [])
+  const walls = [
+    { pos: [0, 5.25, -12.3], size: [30.6, 10.5, 0.6] },
+    { pos: [0, 5.25, 15], size: [30.6, 10.5, 0.6] },
+    { pos: [-15, 5.25, 1.35], size: [0.6, 10.5, 27.9] },
+    { pos: [15, 5.25, 1.35], size: [0.6, 10.5, 27.9] },
+  ]
+  return walls.map((w, i) => (
+    <mesh key={i} position={w.pos} castShadow receiveShadow>
+      <boxGeometry args={w.size} />
+      <meshStandardMaterial map={plaster} roughness={0.95} />
+    </mesh>
+  ))
+}
 
-// شريط زليج أسفل الأسوار (dado)
+// زليج أسفل الجدران (dado)
 function Dado() {
-  const zl = useZellige(24.5, 0.78)
+  const zl = useZellige(20, 0.89)
   const items = [
-    { pos: [0, 0.7, -14.66], size: [29.4, 1.4, 0.08] },
-    { pos: [0, 0.7, 14.66], size: [29.4, 1.4, 0.08] },
-    { pos: [-14.66, 0.7, 0], size: [0.08, 1.4, 29.4] },
-    { pos: [14.66, 0.7, 0], size: [0.08, 1.4, 29.4] },
+    { pos: [0, 0.8, -11.96], size: [24, 1.6, 0.08] },
+    { pos: [0, 0.8, 14.66], size: [29.4, 1.6, 0.08] },
+    { pos: [14.66, 0.8, 1.35], size: [0.08, 1.6, 26.7] },
+    { pos: [-14.66, 0.8, 1.35], size: [0.08, 1.6, 26.7] },
   ]
   return items.map((w, i) => (
     <mesh key={i} position={w.pos} receiveShadow>
@@ -247,123 +256,328 @@ function Dado() {
   ))
 }
 
+// جبس منحوت فوق الأبواب
+function GebsBand() {
+  const gebs = useMemo(() => canvasTexture(128, drawGebs, 20, 1), [])
+  return (
+    <mesh position={[0, 5.9, -11.95]} receiveShadow>
+      <boxGeometry args={[24, 1.2, 0.1]} />
+      <meshStandardMaterial map={gebs} roughness={0.9} />
+    </mesh>
+  )
+}
 
-function Walls() {
-  const brick = useMemo(() => makeTexture(drawBricks, 128, 15, 2.5), [])
-  const walls = [
-    { pos: [0, 2.5, -15], size: [30, 5, 0.6] },
-    { pos: [0, 2.5, 15], size: [30, 5, 0.6] },
-    { pos: [-15, 2.5, 0], size: [0.6, 5, 30] },
-    { pos: [15, 2.5, 0], size: [0.6, 5, 30] },
+// نوافذ خشبية فالطابق العلوي
+function Windows() {
+  const wins = useMemo(() => {
+    const out = []
+    ;[-9.6, -4.8, 0, 4.8, 9.6].forEach((b) => {
+      out.push({ p: [b, 8.4, -11.93], s: [1.5, 2.3, 0.12] })
+      out.push({ p: [b, 8.4, 14.63], s: [1.5, 2.3, 0.12] })
+      out.push({ p: [14.63, 8.4, b], s: [0.12, 2.3, 1.5] })
+      out.push({ p: [-14.63, 8.4, b], s: [0.12, 2.3, 1.5] })
+    })
+    return out
+  }, [])
+  return wins.map((w, i) => {
+    const ns = w.s[0] > w.s[2]
+    return (
+      <group key={i} position={w.p}>
+        <mesh>
+          <boxGeometry args={w.s} />
+          <meshStandardMaterial color="#4a2f1d" roughness={0.7} />
+        </mesh>
+        <mesh>
+          <boxGeometry args={ns ? [1.1, 1.9, 0.16] : [0.16, 1.9, 1.1]} />
+          <meshStandardMaterial color="#17110c" roughness={0.4} />
+        </mesh>
+      </group>
+    )
+  })
+}
+
+// سقيفة بقرميد أخضر فوق الأسوار
+function Eaves() {
+  const tilesH = useMemo(() => canvasTexture(64, drawRoof, 15, 0.45), [])
+  const tilesV = useMemo(() => canvasTexture(64, drawRoof, 14, 0.45), [])
+  const items = [
+    { pos: [0, 10.05, -11.2], size: [30.6, 0.9, 1.6], face: 4, tex: tilesH },
+    { pos: [0, 10.05, 13.9], size: [30.6, 0.9, 1.6], face: 5, tex: tilesH },
+    { pos: [-13.9, 10.05, 1.35], size: [1.6, 0.9, 27.9], face: 0, tex: tilesV },
+    { pos: [13.9, 10.05, 1.35], size: [1.6, 0.9, 27.9], face: 1, tex: tilesV },
   ]
-  return walls.map((w, i) => (
+  return items.map((w, i) => (
     <mesh key={i} position={w.pos} castShadow receiveShadow>
       <boxGeometry args={w.size} />
-      <meshStandardMaterial map={brick} roughness={0.95} />
+      {[0, 1, 2, 3, 4, 5].map((m) => (
+        <meshStandardMaterial
+          key={m}
+          attach={`material-${m}`}
+          color={m === w.face ? '#ffffff' : '#4a2f1d'}
+          map={m === w.face ? w.tex : null}
+          roughness={0.5}
+        />
+      ))}
     </mesh>
   ))
 }
 
-function Trunks() {
-  return TREES.map(([x, z]) => (
-    <mesh key={`${x}${z}`} position={[x, 1.6, z]} castShadow receiveShadow>
-      <boxGeometry args={[0.6, 3.2, 0.6]} />
-      <meshStandardMaterial color="#7c4a1e" roughness={1} />
-    </mesh>
-  ))
+// ---------- الأروقة (أقواس) ----------
+function buildArcadeGeometry() {
+  const len = 24
+  const h = 5.2
+  const pitch = 4.8
+  const r = 1.5
+  const spring = 3.1
+  const s = new THREE.Shape()
+  s.moveTo(-len / 2, -0.3)
+  s.lineTo(len / 2, -0.3)
+  s.lineTo(len / 2, h)
+  s.lineTo(-len / 2, h)
+  s.lineTo(-len / 2, -0.3)
+  for (let k = 0; k < 5; k++) {
+    const cx = -len / 2 + pitch * (k + 0.5)
+    const hole = new THREE.Path()
+    hole.moveTo(cx - r, 0)
+    hole.lineTo(cx + r, 0)
+    hole.lineTo(cx + r, spring)
+    hole.absarc(cx, spring, r, 0, Math.PI, false)
+    hole.lineTo(cx - r, 0)
+    s.holes.push(hole)
+  }
+  return new THREE.ExtrudeGeometry(s, { depth: 0.5, bevelEnabled: false, curveSegments: 24 })
 }
 
-function Lantern({ position, dir }) {
+function Lantern({ position }) {
   return (
     <group position={position}>
-      <mesh position={[dir * 0.45, 0.8, 0]}>
-        <boxGeometry args={[0.9, 0.06, 0.06]} />
-        <meshStandardMaterial color="#3f3f46" />
-      </mesh>
-      <mesh position={[0, 0.5, 0]}>
-        <cylinderGeometry args={[0.02, 0.02, 0.6, 6]} />
+      <mesh position={[0, 0.9, 0]}>
+        <cylinderGeometry args={[0.015, 0.015, 0.6, 6]} />
         <meshStandardMaterial color="#3f3f46" />
       </mesh>
       <mesh position={[0, 0.45, 0]}>
-        <coneGeometry args={[0.32, 0.3, 8]} />
+        <coneGeometry args={[0.28, 0.3, 8]} />
         <meshStandardMaterial color="#92400e" />
       </mesh>
       <mesh>
-        <cylinderGeometry args={[0.3, 0.2, 0.7, 8]} />
+        <cylinderGeometry args={[0.26, 0.18, 0.62, 8]} />
         <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={2.2} />
       </mesh>
-      <mesh position={[0, -0.42, 0]}>
-        <cylinderGeometry args={[0.12, 0.04, 0.14, 8]} />
+      <mesh position={[0, -0.38, 0]}>
+        <cylinderGeometry args={[0.1, 0.03, 0.14, 8]} />
         <meshStandardMaterial color="#92400e" />
       </mesh>
     </group>
   )
 }
 
+function Balusters() {
+  const ref = useRef()
+  const xs = useMemo(() => {
+    const a = []
+    for (let x = -11.8; x <= 11.81; x += 0.4) a.push(x)
+    return a
+  }, [])
+  useLayoutEffect(() => {
+    const m = new THREE.Matrix4()
+    xs.forEach((x, i) => {
+      m.setPosition(x, 5.75, 0.25)
+      ref.current.setMatrixAt(i, m)
+    })
+    ref.current.instanceMatrix.needsUpdate = true
+  }, [xs])
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, xs.length]} castShadow>
+      <boxGeometry args={[0.07, 1.1, 0.07]} />
+      <meshStandardMaterial color="#4a2f1d" roughness={0.7} />
+    </instancedMesh>
+  )
+}
+
+const PIERS = [-12, -7.2, -2.4, 2.4, 7.2, 12]
+const BAYS = [-9.6, -4.8, 0, 4.8, 9.6]
+
+function ArcadeSide({ position, rotationY }) {
+  const plaster = useMemo(() => canvasTexture(128, drawPlaster, 0.3, 0.3), [])
+  const geo = useMemo(buildArcadeGeometry, [])
+  return (
+    <group position={position} rotation-y={rotationY}>
+      <mesh geometry={geo} castShadow receiveShadow>
+        <meshStandardMaterial map={plaster} roughness={0.95} side={THREE.DoubleSide} />
+      </mesh>
+
+      {/* أعمدة ملصقة بالدعامات */}
+      {PIERS.map((x) => (
+        <group key={x} position={[x, 0, -0.18]}>
+          <mesh position={[0, 0.12, 0]} castShadow>
+            <boxGeometry args={[0.6, 0.24, 0.6]} />
+            <meshStandardMaterial color="#e4d6b8" />
+          </mesh>
+          <mesh position={[0, 1.8, 0]} castShadow>
+            <cylinderGeometry args={[0.2, 0.24, 3.2, 16]} />
+            <meshStandardMaterial color="#efe4cb" roughness={0.8} />
+          </mesh>
+          <mesh position={[0, 3.5, 0]} castShadow>
+            <boxGeometry args={[0.55, 0.3, 0.55]} />
+            <meshStandardMaterial color="#d9c9a4" />
+          </mesh>
+        </group>
+      ))}
+
+      {/* سقف الرواق = أرضية الشرفة العليا (خشب) */}
+      <mesh position={[0, 5.025, 1.35]} castShadow receiveShadow>
+        <boxGeometry args={[24.6, 0.25, 2.7]} />
+        <meshStandardMaterial color="#4a2f1d" roughness={0.8} />
+      </mesh>
+
+      {/* حاجز خشبي منحوت فالشرفة */}
+      <mesh position={[0, 6.35, 0.25]} castShadow>
+        <boxGeometry args={[24, 0.1, 0.18]} />
+        <meshStandardMaterial color="#4a2f1d" roughness={0.7} />
+      </mesh>
+      <mesh position={[0, 5.3, 0.25]} castShadow>
+        <boxGeometry args={[24, 0.1, 0.18]} />
+        <meshStandardMaterial color="#4a2f1d" roughness={0.7} />
+      </mesh>
+      {PIERS.map((x) => (
+        <mesh key={x} position={[x, 5.8, 0.25]} castShadow>
+          <boxGeometry args={[0.22, 1.2, 0.22]} />
+          <meshStandardMaterial color="#3b2415" roughness={0.7} />
+        </mesh>
+      ))}
+      <Balusters />
+
+      {/* فوانيس معلقة فالرواق */}
+      {BAYS.map((x) => (
+        <Lantern key={x} position={[x, 3.7, 1.3]} />
+      ))}
+    </group>
+  )
+}
+
+// ---------- النافورة المثمنة ----------
 function Fountain() {
-  const stone = '#efe2c4'
-  const zl = useZellige(14, 0.4)
+  const stone = '#e2cfa4'
+  const zl = useZellige(14, 0.5)
   return (
     <group>
-      <mesh position={[0, 0.1, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[2.9, 2.9, 0.2, 8]} />
-        <meshStandardMaterial color="#0f766e" />
-      </mesh>
-      {/* الحوض بالزليج */}
-      <mesh position={[0, 0.5, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[2.5, 2.7, 0.6, 8]} />
+      <mesh position={[0, 0.45, 0]} castShadow receiveShadow rotation-y={Math.PI / 8}>
+        <cylinderGeometry args={[3.9, 4.0, 0.9, 8]} />
         <meshStandardMaterial attach="material-0" map={zl} roughness={0.35} />
         <meshStandardMaterial attach="material-1" color={stone} />
         <meshStandardMaterial attach="material-2" color={stone} />
       </mesh>
-      <mesh position={[0, 0.78, 0]}>
-        <cylinderGeometry args={[2.15, 2.15, 0.1, 8]} />
-        <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={0.35} roughness={0.1} />
+      <mesh position={[0, 0.8, 0]} rotation-y={Math.PI / 8}>
+        <cylinderGeometry args={[3.5, 3.5, 0.06, 8]} />
+        <meshStandardMaterial color="#3fa7a0" roughness={0.05} metalness={0.1} />
       </mesh>
-      <mesh position={[0, 1.5, 0]} castShadow>
-        <cylinderGeometry args={[0.25, 0.35, 1.4, 8]} />
+      <mesh position={[0, 1.3, 0]} castShadow>
+        <cylinderGeometry args={[0.35, 0.55, 1.2, 8]} />
         <meshStandardMaterial color={stone} />
       </mesh>
-      <mesh position={[0, 2.2, 0]} castShadow>
-        <cylinderGeometry args={[0.9, 0.4, 0.25, 8]} />
-        <meshStandardMaterial color="#0f766e" />
+      <mesh position={[0, 2.05, 0]} castShadow>
+        <cylinderGeometry args={[1.1, 0.45, 0.4, 16]} />
+        <meshStandardMaterial color={stone} />
       </mesh>
-      <mesh position={[0, 2.45, 0]}>
-        <sphereGeometry args={[0.35, 12, 12]} />
-        <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={0.35} />
+      <mesh position={[0, 2.2, 0]}>
+        <cylinderGeometry args={[0.95, 0.95, 0.05, 16]} />
+        <meshStandardMaterial color="#3fa7a0" roughness={0.05} />
+      </mesh>
+      <mesh position={[0, 2.7, 0]}>
+        <cylinderGeometry args={[0.04, 0.06, 0.9, 8]} />
+        <meshStandardMaterial color="#9fe3f0" roughness={0.05} transparent opacity={0.7} />
       </mesh>
     </group>
   )
 }
 
-export default function Riad() {
-  const merlons = useMemo(makeMerlons, [])
-  const ivy = useMemo(makeIvy, [])
-  const flowers = useMemo(makeFlowers, [])
-  const { leaves, fruits } = useMemo(makeLeaves, [])
+// ---------- زرابي وكنبات ----------
+function Rugs() {
+  const kilim = useMemo(() => canvasTexture(256, drawKilim), [])
+  const rugs = [
+    { p: [0, 0.035, 8.4], s: [7, 3.4] },
+    { p: [-8.3, 0.035, 0], s: [6, 3.4] },
+    { p: [8.3, 0.035, 0], s: [6, 3.4] },
+  ]
+  return rugs.map((r, i) => (
+    <mesh key={i} rotation-x={-Math.PI / 2} position={r.p} receiveShadow>
+      <planeGeometry args={r.s} />
+      <meshStandardMaterial map={kilim} roughness={1} />
+    </mesh>
+  ))
+}
 
+function Banquette({ position, rotationY = 0 }) {
+  const cushions = ['#d65c78', '#e8a17a', '#a3243b']
+  return (
+    <group position={position} rotation-y={rotationY}>
+      <mesh position={[0, 0.275, 0]} castShadow receiveShadow>
+        <boxGeometry args={[3, 0.55, 1.2]} />
+        <meshStandardMaterial color="#2f6f5e" roughness={0.6} />
+      </mesh>
+      <mesh position={[0, 0.7, -0.05]} castShadow>
+        <boxGeometry args={[2.9, 0.3, 1.0]} />
+        <meshStandardMaterial color="#a3243b" roughness={0.95} />
+      </mesh>
+      {[-0.95, 0, 0.95].map((x, i) => (
+        <mesh key={x} position={[x, 1.15, 0.38]} rotation-x={0.2} castShadow>
+          <boxGeometry args={[0.9, 0.7, 0.25]} />
+          <meshStandardMaterial color={cushions[i]} roughness={0.95} />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
+function Seating() {
   return (
     <>
-      <Ground />
-      <Dado />
+      <Banquette position={[-4.8, 0, 14.0]} />
+      <Banquette position={[4.8, 0, 14.0]} />
+      <Banquette position={[14.0, 0, 0]} rotationY={Math.PI / 2} />
+      <Banquette position={[-14.0, 0, 0]} rotationY={-Math.PI / 2} />
+
+      {/* طاولة نحاسية بفانوس */}
+      <group position={[0, 0, 13.9]}>
+        <mesh position={[0, 0.4, 0]} castShadow>
+          <cylinderGeometry args={[0.12, 0.3, 0.8, 12]} />
+          <meshStandardMaterial color="#b8872f" metalness={0.5} roughness={0.4} />
+        </mesh>
+        <mesh position={[0, 0.82, 0]} castShadow>
+          <cylinderGeometry args={[0.55, 0.55, 0.06, 24]} />
+          <meshStandardMaterial color="#b8872f" metalness={0.5} roughness={0.4} />
+        </mesh>
+        <mesh position={[0, 1.08, 0]}>
+          <cylinderGeometry args={[0.12, 0.09, 0.4, 8]} />
+          <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={2.2} />
+        </mesh>
+      </group>
+    </>
+  )
+}
+
+export default function Riad() {
+  return (
+    <>
+      <Floor />
       <Walls />
-      <Voxels items={merlons} size={0.8} />
-      <Voxels items={ivy} size={0.35} />
-      <Voxels items={flowers} size={0.2} castShadow={false} />
-      <Trunks />
-      <Voxels items={leaves} size={0.7} />
-      <Voxels items={fruits} size={0.3} />
+      <Dado />
+      <GebsBand />
+      <Windows />
+      <Eaves />
+
+      <ArcadeSide position={[0, 0, 12]} rotationY={0} />
+      <ArcadeSide position={[12, 0, 0]} rotationY={Math.PI / 2} />
+      <ArcadeSide position={[-12, 0, 0]} rotationY={-Math.PI / 2} />
+
       <Fountain />
-
-      {[-8, 0, 8].map((z) => (
-        <group key={z}>
-          <Lantern position={[-13.6, 3.6, z]} dir={-1} />
-          <Lantern position={[13.6, 3.6, z]} dir={1} />
-        </group>
+      {POTS.map(([x, z, kind], i) => (
+        <Plant key={i} position={[x, 0, z]} kind={kind} seed={i + 1} />
       ))}
+      <Rugs />
+      <Seating />
 
-      {/* غبار ذهبي كيطير فالضو */}
-      <Sparkles count={80} scale={[26, 7, 26]} position={[0, 3.5, 0]} size={3} speed={0.25} opacity={0.7} color="#fff2c2" />
+      <Sparkles count={50} scale={[22, 8, 22]} position={[0, 4, 0]} size={2} speed={0.2} opacity={0.5} color="#fff2c2" />
     </>
   )
 }

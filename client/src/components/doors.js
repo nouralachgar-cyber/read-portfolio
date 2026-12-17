@@ -1,7 +1,8 @@
-// الأبواب ملصوقة فالسور الشمالي
-export const DOOR_Z = -14.45
+// الأبواب ملصقة فالجدار الشمالي ديال الرياض
+export const DOOR_Z = -11.75
 
 export function doorX(i, n) {
-  const span = 22
-  return n === 1 ? 0 : -span / 2 + (span / (n - 1)) * i
+  if (n === 1) return 0
+  const span = Math.min(18, (n - 1) * 4.2)
+  return -span / 2 + (span / (n - 1)) * i
 }

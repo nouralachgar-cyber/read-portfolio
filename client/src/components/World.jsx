@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Environment } from '@react-three/drei'
 import { EffectComposer, Bloom, Vignette, ToneMapping } from '@react-three/postprocessing'
 import * as THREE from 'three'
 import Riad, { OBSTACLES } from './Riad'
@@ -9,7 +10,7 @@ import BlockyCharacter from './BlockyCharacter'
 import { doorX, DOOR_Z } from './doors'
 
 const SPEED = 6
-const BOUND = 13.2
+const BOUND = 11.5
 const TURN_SPEED = 2.4
 const MOUSE_SENS = 0.0025
 
@@ -34,8 +35,8 @@ function Player({ projects, onNear, paused, gender }) {
   const keys = useRef({})
   const walk = useRef(0)
   const motion = useRef({ moving: false, t: 0 })
-  const yaw = useRef(Math.PI) // الجهة: بدايةً كتشوف نحو الأبواب
-  const look = useRef(0) // فوق/تحت
+  const yaw = useRef(Math.PI)
+  const look = useRef(0)
   const firstPerson = useRef(false)
   const { camera, gl } = useThree()
   const camTarget = useMemo(() => new THREE.Vector3(), [])
@@ -80,7 +81,6 @@ function Player({ projects, onNear, paused, gender }) {
   useFrame((_, delta) => {
     const pressed = (list) => !pausedRef.current && list.some((k) => keys.current[k])
 
-    // التدوير بالأسهم
     const turn = (pressed(TURN_L) ? 1 : 0) - (pressed(TURN_R) ? 1 : 0)
     yaw.current += turn * TURN_SPEED * delta
 
@@ -92,7 +92,6 @@ function Player({ projects, onNear, paused, gender }) {
     const cos = Math.cos(yaw.current)
 
     if (moving) {
-      // المشي نسبة للجهة اللي كتشوف فيها
       let mx = fwd * sin - str * cos
       let mz = fwd * cos + str * sin
       const len = Math.hypot(mx, mz)
@@ -103,7 +102,6 @@ function Player({ projects, onNear, paused, gender }) {
       p.x = clamp(p.x + mx * SPEED * delta, -BOUND, BOUND)
       p.z = clamp(p.z + mz * SPEED * delta, minZ, BOUND)
 
-      // ما تدوزش من النافورة والأشجار
       for (const o of OBSTACLES) {
         const dx = p.x - o.x
         const dz = p.z - o.z
@@ -116,7 +114,6 @@ function Player({ projects, onNear, paused, gender }) {
       walk.current += delta * 10
     }
 
-    // الشخصية دايما كتواجه الجهة اللي كتشوف فيها
     root.current.rotation.y = lerpAngle(
       root.current.rotation.y,
       yaw.current,
@@ -127,7 +124,6 @@ function Player({ projects, onNear, paused, gender }) {
     motion.current.t = walk.current
     body.current.position.y = moving ? Math.abs(Math.sin(walk.current)) * 0.08 : 0
 
-    // واش قريب من شي باب؟
     let nearest = null
     for (let i = 0; i < projects.length; i++) {
       const d = Math.hypot(p.x - doorX(i, projects.length), p.z - DOOR_Z)
@@ -141,12 +137,10 @@ function Player({ projects, onNear, paused, gender }) {
       onNear(nearest)
     }
 
-    // الكاميرا
     const fp = firstPerson.current
     body.current.visible = !fp
 
     if (fp) {
-      // بعيون الشخصية
       camera.position.set(p.x + sin * 0.25, 2.35, p.z + cos * 0.25)
       const lc = Math.cos(look.current)
       camera.lookAt(
@@ -155,14 +149,13 @@ function Player({ projects, onNear, paused, gender }) {
         camera.position.z + cos * lc
       )
     } else {
-      // من ورا الشخصية، كتدور معاها
       const e = 0.3 - look.current
       const dist = 5.2
       const hy = 1.8
-      camTarget.set(
-        clamp(p.x - sin * Math.cos(e) * dist, -14.3, 14.3),
+          camTarget.set(
+        clamp(p.x - sin * Math.cos(e) * dist, -11.8, 11.8),
         Math.max(0.5, hy + Math.sin(e) * dist),
-        clamp(p.z - cos * Math.cos(e) * dist, -14.3, 14.3)
+        clamp(p.z - cos * Math.cos(e) * dist, -11.8, 11.8)
       )
       camera.position.lerp(camTarget, 1 - Math.exp(-14 * delta))
       camera.lookAt(p.x, hy, p.z)
@@ -200,7 +193,7 @@ export default function World({ gender }) {
       if (isTyping(e)) return
       const k = e.key.toLowerCase()
       if (k === 'e' && nearRef.current !== null) {
-        document.exitPointerLock?.() // نحرر الفأرة باش تقدر تكليكي فـ panel
+        document.exitPointerLock?.()
         setSelected(projects[nearRef.current])
       }
       if (k === 'escape') setSelected(null)
@@ -211,22 +204,22 @@ export default function World({ gender }) {
 
   return (
     <>
-      <Canvas shadows camera={{ position: [0, 3.2, 13.4], fov: 60 }}>
-        <color attach="background" args={['#ffd9b3']} />
-        <fog attach="fog" args={['#ffe3c2', 22, 60]} />
+     <Canvas shadows camera={{ position: [0, 3.2, 11.5], fov: 50 }}>
+        {/* سما HDRI كتعطي الإضاءة والانعكاسات */}
+       <Environment preset="sunset" background environmentIntensity={0.9} />
 
-        <hemisphereLight args={['#fff1d6', '#5d7a3a', 0.9]} />
-        <directionalLight
-          position={[-9, 12, 7]}
-          intensity={2.2}
-          color="#ffd9a0"
+       
+                <directionalLight
+          position={[-6, 18, 8]}
+          intensity={1.8}
+          color="#ffe0b0"
           castShadow
           shadow-mapSize={[2048, 2048]}
           shadow-bias={-0.0005}
-          shadow-camera-left={-22}
-          shadow-camera-right={22}
-          shadow-camera-top={22}
-          shadow-camera-bottom={-22}
+          shadow-camera-left={-18}
+          shadow-camera-right={18}
+          shadow-camera-top={18}
+          shadow-camera-bottom={-18}
           shadow-camera-far={60}
         />
 
