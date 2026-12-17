@@ -5,14 +5,17 @@ import { EffectComposer, Bloom, Vignette, ToneMapping } from '@react-three/postp
 import * as THREE from 'three'
 import Riad, { OBSTACLES } from './Riad'
 import ProjectDoors from './ProjectDoors'
-import ProjectPanel from './ProjectPanel'
 import BlockyCharacter from './BlockyCharacter'
-import { doorX, DOOR_Z } from './doors'
+import Markers from './Markers'
+import Panels from './Panels'
+import { DOOR_Z } from './doors'
+import { buildHotspots } from './hotspots'
 
 const SPEED = 6
 const BOUND = 11.5
 const TURN_SPEED = 2.4
 const MOUSE_SENS = 0.0025
+const NEAR_DIST = 3.8
 
 const FORWARD = ['arrowup', 'w', 'z']
 const BACKWARD = ['arrowdown', 's']
@@ -21,11 +24,19 @@ const STRAFE_R = ['d']
 const TURN_L = ['arrowleft']
 const TURN_R = ['arrowright']
 
+const MENU = [
+  ['projects', 'Projects'],
+  ['about', 'About'],
+  ['skills', 'Skills'],
+  ['experience', 'Experience'],
+  ['contact', 'Contact'],
+]
+
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
 const lerpAngle = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t
 const isTyping = (e) => ['INPUT', 'TEXTAREA'].includes(e.target?.tagName)
 
-function Player({ projects, onNear, paused, gender }) {
+function Player({ hotspots, hasDoors, onNear, paused, gender }) {
   const lastNear = useRef(null)
   const pausedRef = useRef(paused)
   pausedRef.current = paused
@@ -98,7 +109,7 @@ function Player({ projects, onNear, paused, gender }) {
       mx /= len
       mz /= len
 
-      const minZ = projects.length ? DOOR_Z + 1.6 : -BOUND
+      const minZ = hasDoors ? DOOR_Z + 1.6 : -BOUND
       p.x = clamp(p.x + mx * SPEED * delta, -BOUND, BOUND)
       p.z = clamp(p.z + mz * SPEED * delta, minZ, BOUND)
 
@@ -124,12 +135,14 @@ function Player({ projects, onNear, paused, gender }) {
     motion.current.t = walk.current
     body.current.position.y = moving ? Math.abs(Math.sin(walk.current)) * 0.08 : 0
 
+    // أقرب نقطة تفاعل
     let nearest = null
-    for (let i = 0; i < projects.length; i++) {
-      const d = Math.hypot(p.x - doorX(i, projects.length), p.z - DOOR_Z)
-      if (d < 3.8) {
-        nearest = i
-        break
+    let best = NEAR_DIST
+    for (const h of hotspots) {
+      const d = Math.hypot(p.x - h.x, p.z - h.z)
+      if (d < best) {
+        best = d
+        nearest = h.id
       }
     }
     if (nearest !== lastNear.current) {
@@ -152,7 +165,7 @@ function Player({ projects, onNear, paused, gender }) {
       const e = 0.3 - look.current
       const dist = 5.2
       const hy = 1.8
-          camTarget.set(
+      camTarget.set(
         clamp(p.x - sin * Math.cos(e) * dist, -11.8, 11.8),
         Math.max(0.5, hy + Math.sin(e) * dist),
         clamp(p.z - cos * Math.cos(e) * dist, -11.8, 11.8)
@@ -173,9 +186,25 @@ function Player({ projects, onNear, paused, gender }) {
 
 export default function World({ gender }) {
   const [projects, setProjects] = useState([])
-  const [nearIndex, setNearIndex] = useState(null)
-  const [selected, setSelected] = useState(null)
+  const [nearId, setNearId] = useState(null)
+  const [active, setActive] = useState(null)
   const nearRef = useRef(null)
+
+  const hotspots = useMemo(() => buildHotspots(projects), [projects])
+  const hotspotsRef = useRef(hotspots)
+  hotspotsRef.current = hotspots
+
+  const nearIndex = useMemo(() => {
+    const i = projects.findIndex((p) => `p-${p._id}` === nearId)
+    return i < 0 ? null : i
+  }, [projects, nearId])
+  const nearSpot = hotspots.find((h) => h.id === nearId)
+
+  const openKind = (kind) => {
+    document.exitPointerLock?.()
+    setActive({ kind })
+  }
+  const openProject = (p) => setActive({ kind: 'project', data: p })
 
   useEffect(() => {
     fetch('/api/projects')
@@ -185,31 +214,31 @@ export default function World({ gender }) {
   }, [])
 
   useEffect(() => {
-    nearRef.current = nearIndex
-  }, [nearIndex])
+    nearRef.current = nearId
+  }, [nearId])
 
   useEffect(() => {
     const onKey = (e) => {
       if (isTyping(e)) return
       const k = e.key.toLowerCase()
-      if (k === 'e' && nearRef.current !== null) {
-        document.exitPointerLock?.()
-        setSelected(projects[nearRef.current])
+      if (k === 'e') {
+        const h = hotspotsRef.current.find((x) => x.id === nearRef.current)
+        if (h) {
+          document.exitPointerLock?.()
+          setActive(h.kind === 'project' ? { kind: 'project', data: h.data } : { kind: h.kind })
+        }
       }
-      if (k === 'escape') setSelected(null)
+      if (k === 'escape') setActive(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [projects])
+  }, [])
 
   return (
     <>
-     <Canvas shadows camera={{ position: [0, 3.2, 11.5], fov: 50 }}>
-        {/* سما HDRI كتعطي الإضاءة والانعكاسات */}
-       <Environment preset="sunset" background environmentIntensity={0.9} />
-
-       
-                <directionalLight
+      <Canvas shadows camera={{ position: [0, 3.2, 11.5], fov: 50 }}>
+        <Environment preset="sunset" background environmentIntensity={0.9} />
+        <directionalLight
           position={[-6, 18, 8]}
           intensity={1.8}
           color="#ffe0b0"
@@ -225,7 +254,14 @@ export default function World({ gender }) {
 
         <Riad />
         <ProjectDoors projects={projects} nearIndex={nearIndex} />
-        <Player projects={projects} onNear={setNearIndex} paused={!!selected} gender={gender} />
+        <Markers spots={hotspots} nearId={nearId} />
+        <Player
+          hotspots={hotspots}
+          hasDoors={projects.length > 0}
+          onNear={setNearId}
+          paused={!!active}
+          gender={gender}
+        />
 
         <EffectComposer>
           <Bloom intensity={0.35} luminanceThreshold={1.1} luminanceSmoothing={0.2} mipmapBlur />
@@ -234,13 +270,39 @@ export default function World({ gender }) {
         </EffectComposer>
       </Canvas>
 
-      {nearIndex !== null && !selected && (
-        <div className="pointer-events-none absolute bottom-10 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-5 py-2 text-white">
-          اضغط E باش تفتح "{projects[nearIndex]?.title}"
+      {/* القائمة العلوية */}
+      <div className="absolute left-1/2 top-4 z-30 flex -translate-x-1/2 gap-1 rounded-full bg-black/55 p-1 backdrop-blur">
+        {MENU.map(([k, label]) => (
+          <button
+            key={k}
+            onClick={() => openKind(k)}
+            className="rounded-full px-4 py-1.5 text-sm text-white hover:bg-white/20"
+          >
+            {label}
+          </button>
+        ))}
+        <a
+          href="/cv.pdf"
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-full bg-amber-500 px-4 py-1.5 text-sm font-semibold text-black hover:bg-amber-400"
+        >
+          CV
+        </a>
+      </div>
+
+      {nearSpot && !active && (
+        <div className="pointer-events-none absolute bottom-12 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-5 py-2 text-white">
+          Press E · {nearSpot.label}
         </div>
       )}
 
-      <ProjectPanel project={selected} onClose={() => setSelected(null)} />
+      <Panels
+        active={active}
+        projects={projects}
+        onOpenProject={openProject}
+        onClose={() => setActive(null)}
+      />
     </>
   )
 }
